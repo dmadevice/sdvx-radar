@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#09051a" />
+    <meta
+      name="description"
+      content="Calculate six SOUND VOLTEX radar values from a VOX, KSH or KSON chart in your browser."
+    />
+    <title>SDVX Radar Generator</title>
+    <link rel="icon" type="image/png" sizes="64x64" href="data:," />
+    <link rel="stylesheet" href="style.css" />
+    <script src="entry.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <svg hidden>
+      <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" /></symbol>
+      <symbol id="copy-icon" viewBox="0 0 24 24">
+        <rect x="8" y="8" width="13" height="13" rx="2" />
+        <path d="M15 5V3H3v12h2" />
+      </symbol>
+      <symbol id="lock" viewBox="0 0 24 24">
+        <rect x="5" y="10" width="14" height="11" rx="2" />
+        <path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3" />
+      </symbol>
+    </svg>
+    <main class="wrap">
+      <input type="file" id="file" hidden accept=".vox,.ksh,.kson" />
+      <div class="panel">
+        <div id="upload">
+          <button class="drop" id="choose">
+            <span class="formats">.vox <i></i> .kson <i></i> .ksh</span>
+            <span class="primary" id="prompt">Browse files</span>
+          </button>
+        </div>
+        <section id="visual" aria-label="Radar preview" inert>
+          <div class="chart-info">
+            <button id="filename" title="Choose another chart"></button>
+            <p class="stats"><span id="bpm"></span><span id="duration"></span></p>
+          </div>
+          <div class="plot">
+            <canvas width="1200" height="1200" role="img"></canvas>
+            <canvas id="glow" width="1200" height="1200" aria-hidden="true"></canvas>
+            <canvas id="labels" width="1200" height="1200" aria-hidden="true"></canvas>
+          </div>
+          <div class="actions">
+            <div class="clamp">
+              <label><input type="checkbox" id="cap" aria-describedby="cap-tip" checked />Clamp values</label>
+              <button id="info" aria-label="About clamping" aria-describedby="cap-tip"><span>i</span></button>
+              <span id="cap-tip" role="tooltip" hidden>The game caps values at 200.</span>
+            </div>
+            <button id="export" class="secondary">
+              <svg><use href="#download" /></svg>Save PNG
+            </button>
+            <button id="copy" class="quiet">
+              <svg><use href="#copy-icon" /></svg
+              ><span aria-live="polite" id="copy-label">Copy values</span>
+            </button>
+          </div>
+        </section>
+      </div>
+      <footer>
+        <svg><use href="#lock" /></svg>Files stay on your device
+        <p id="status" role="status"></p>
+      </footer>
+    </main>
+  </body>
+</html>

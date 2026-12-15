@@ -1,0 +1,422 @@
+@font-face {
+  font-family: 'Roboto Mono';
+  src: url(roboto-mono.woff2);
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: RadarLabels;
+  src: url(radar-labels.woff2);
+  font-weight: 900;
+  font-display: swap;
+}
+:root {
+  color-scheme: dark;
+  --page: #09051a;
+  --panel: #1c0f3b;
+  --plot: #110929;
+  --hex: 0.035;
+  --radius: 28px;
+  --curve: 1.5;
+  --accent: #9b83fe;
+  --glow: #8918f9;
+  --line: color-mix(in srgb, var(--accent) 16%, var(--panel));
+  --muted: #b3a2c8;
+  --ink: #f8f3ff;
+}
+* {
+  box-sizing: border-box;
+}
+/* Also hide the inline SVG sprite, which can otherwise take up space. */
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(
+      ellipse at 50% 42%,
+      color-mix(in srgb, var(--glow) 9%, transparent),
+      transparent 70%
+    ),
+    var(--page);
+  isolation: isolate;
+  color: var(--ink);
+  font:
+    16px 'Roboto Mono',
+    monospace;
+}
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='62' viewBox='0 0 64 111' preserveAspectRatio='none' fill='none' stroke='%23cfafff'%3E%3Cpath d='M0 18.5 32 0 64 18.5V55.5L32 74 0 55.5V18.5M32 74v37'/%3E%3C/svg%3E")
+    center;
+  opacity: var(--hex);
+}
+button {
+  color: inherit;
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  transition: 0.15s;
+}
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+button:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+svg {
+  height: 18px;
+  width: 18px;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  fill: none;
+  flex-shrink: 0;
+}
+p {
+  margin: 0;
+}
+
+.wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  width: min(92%, clamp(380px, 100svh - 260px, 510px));
+  min-height: 100svh;
+  padding: 24px 0;
+  margin: auto;
+}
+
+.formats,
+.chart-info,
+.stats,
+.actions,
+.clamp,
+.actions label,
+footer {
+  display: flex;
+  align-items: center;
+}
+
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--panel);
+  box-shadow: 0 18px 64px #08031066;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  corner-shape: superellipse(var(--curve));
+  overflow: hidden;
+}
+/* Both views share the radar's footprint, including its header and actions. */
+#upload,
+#visual {
+  grid-area: 1 / 1;
+  transition: opacity 0.2s;
+}
+.panel [inert] {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.2s,
+    visibility 0s 0.2s;
+}
+#upload {
+  position: relative;
+  display: grid;
+  padding: 13px;
+}
+.drop {
+  flex-direction: column;
+  width: 100%;
+  gap: 0;
+  border: 1.5px dashed color-mix(in srgb, var(--accent) 40%, var(--panel));
+  border-radius: calc(var(--radius) - 14px);
+  corner-shape: superellipse(var(--curve));
+  background:
+    radial-gradient(
+      ellipse at 50% 0%,
+      color-mix(in srgb, var(--glow) 10%, transparent),
+      transparent 75%
+    ),
+    color-mix(in srgb, var(--panel) 96%, var(--accent));
+}
+.drop::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.drag .panel {
+  border-color: var(--accent);
+}
+.drag .drop {
+  border-color: var(--accent);
+  background-color: color-mix(in srgb, var(--panel) 90%, var(--accent));
+}
+.formats {
+  gap: 11px;
+  color: #c3aedb;
+  font-size: 13px;
+  font-weight: 500;
+  margin-bottom: 21px;
+}
+.formats i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #806699;
+}
+.primary {
+  background: var(--accent);
+  border-radius: 8px;
+  padding: 11px 30px;
+  color: #210d36;
+  font-size: 15px;
+  font-weight: 700;
+  box-shadow: 0 3px 19px #a265ff24;
+}
+
+.chart-info {
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--line);
+  gap: 12px;
+  justify-content: space-between;
+}
+#filename {
+  display: block;
+  min-width: 0;
+  min-height: 28px;
+  font-size: 17px;
+  line-height: 28px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  letter-spacing: -0.025em;
+}
+.stats {
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  gap: 12px;
+  min-height: 16px;
+}
+.stats span + span::before {
+  content: '';
+  background: #604b79;
+  width: 1px;
+  height: 10px;
+  margin-right: 12px;
+  display: inline-block;
+}
+
+.plot {
+  aspect-ratio: 1;
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(
+      ellipse at center,
+      color-mix(in srgb, var(--glow) 9%, transparent),
+      transparent 71%
+    ),
+    radial-gradient(#51396140 0.9px, transparent 1px) 50% 50% / 18px 18px,
+    var(--plot);
+}
+canvas {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+}
+#glow {
+  mix-blend-mode: plus-lighter;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.actions {
+  position: relative;
+  border-top: 1px solid var(--line);
+  padding: 8px 20px;
+  justify-content: center;
+  gap: 16px;
+}
+.clamp {
+  margin-right: auto;
+  white-space: nowrap;
+}
+.actions label {
+  gap: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  color: #c5b2dd;
+}
+.actions input {
+  appearance: none;
+  margin: 0;
+  cursor: pointer;
+  width: 32px;
+  height: 18px;
+  border-radius: 12px;
+  background: #4d3d60;
+  position: relative;
+}
+.actions input::after {
+  content: '';
+  position: absolute;
+  inset: 3px auto auto 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #d6c5e6;
+}
+.actions input:checked {
+  background: color-mix(in srgb, var(--accent) 55%, var(--panel));
+}
+.actions input:checked::after {
+  left: 17px;
+  background: var(--accent);
+}
+#info {
+  width: 24px;
+  height: 28px;
+  translate: 2px 1px;
+  color: var(--muted);
+}
+#info span {
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  width: 14px;
+  font-size: 10px;
+  line-height: 12px;
+}
+#cap-tip {
+  position: absolute;
+  bottom: calc(100% + 5px);
+  left: 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 5px 9px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.secondary {
+  background: color-mix(in srgb, var(--panel) 90%, var(--accent));
+  border: 1px solid color-mix(in srgb, var(--panel) 70%, var(--accent));
+  color: #f0e5ff;
+  border-radius: 8px;
+  padding: 7px 14px;
+}
+.secondary:hover {
+  background: color-mix(in srgb, var(--panel) 80%, var(--accent));
+}
+.quiet {
+  color: #d1c3e3;
+  min-height: 32px;
+}
+.quiet:hover,
+#filename:hover {
+  color: var(--accent);
+}
+
+footer {
+  position: relative;
+  color: #a897bc;
+  justify-content: center;
+  gap: 7px;
+  padding: 16px 0;
+  font-size: 13px;
+}
+footer svg {
+  width: 15px;
+}
+#status:not(:empty) {
+  position: absolute;
+  top: 100%;
+  inset-inline: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+  padding: 0 6px 8px;
+  font-size: 14px;
+  color: #ff9aaf;
+}
+
+@media (max-width: 530px), (max-height: 746px) {
+  .actions {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+  .actions button,
+  .actions label {
+    font-size: 12px;
+    gap: 5px;
+  }
+  .actions .secondary {
+    padding: 7px;
+  }
+  .actions svg {
+    width: 15px;
+  }
+}
+@media (max-width: 480px) {
+  .chart-info {
+    padding: 8px 12px;
+  }
+  .actions {
+    padding-block: 6px;
+  }
+}
+@media (max-width: 424px), (max-height: 654px) {
+  .actions svg {
+    display: none;
+  }
+}
+@media (max-width: 380px) {
+  .actions {
+    gap: 4px;
+    padding-inline: 5px;
+  }
+  .actions .secondary {
+    padding-inline: 3px;
+  }
+  .actions button,
+  .actions label {
+    font-size: 11px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #glow {
+    animation: pulse 4s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.6;
+    }
+  }
+}

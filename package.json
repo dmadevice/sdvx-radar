@@ -1,0 +1,14 @@
+{
+  "name": "sdvx-radar",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc && node build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12",
+    "fflate": "0.8.4",
+    "typescript": "^5.9.3"
+  },
+  "license": "MIT"
+}
