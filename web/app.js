@@ -34,8 +34,7 @@ function animate(scores, instant) {
       displayed = target;
       if (buffer) buffer.tile.width = 0;
       buffer = null;
-    } else if (buffer) buffer.pixels.data.fill(0);
-    else buffer = createFanBuffer(1);
+    } else buffer ??= createFanBuffer(1);
     draw(canvas, displayed, buffer);
     if (!done) frame = requestAnimationFrame(advance);
   }
@@ -183,7 +182,7 @@ $('export').onclick = () => {
 };
 
 document.fonts.ready.then(() => {
-  if (current) draw(canvas, displayed);
+  if (current) overlay(layer($('labels')), displayed);
 });
 
 function setFavicon() {

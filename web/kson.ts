@@ -12,6 +12,11 @@ type Kson = {
     };
   };
 };
+const spinKinds: Record<string, string> = {
+  '@(': 'spin', '@)': 'spin',
+  '@<': 'half_spin', '@>': 'half_spin',
+  'S<': 'swing', 'S>': 'swing',
+};
 const positions = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmno';
 const pair = (v: number | Pair): Pair => (Array.isArray(v) ? v : [v, v]);
 
@@ -43,7 +48,7 @@ export function readKsh(text: string): Kson {
   const buttons: (number | Pair)[][] = Array.from({ length: 6 }, () => []);
   const holds = Array<number | null>(6).fill(null);
   const points: Pair[][] = [[], []],
-    lasers: [number, Graph, number][][] = [[], []];
+    lasers: [number, Graph][][] = [[], []];
   const wide = [false, false],
     curves = [new Map<number, number[]>(), new Map<number, number[]>()];
   const meters: [number, Pair][] = [],
@@ -52,8 +57,7 @@ export function readKsh(text: string): Kson {
     spins: Record<string, Spin[]> = {};
   function finish(side: number) {
     const lane = points[side];
-    if (lane.length > 1)
-      lasers[side].push([lane[0][0], laserGraph(lane, curves[side]), wide[side] ? 2 : 1]);
+    if (lane.length > 1) lasers[side].push([lane[0][0], laserGraph(lane, curves[side])]);
     lane.length = 0;
     wide[side] = false;
   }
@@ -110,13 +114,7 @@ export function readKsh(text: string): Kson {
       }
       if (knobs.length === 2) continue;
       const code = knobs.slice(2, 4);
-      const kind = ['@(', '@)'].includes(code)
-        ? 'spin'
-        : ['@<', '@>'].includes(code)
-          ? 'half_spin'
-          : ['S<', 'S>'].includes(code)
-            ? 'swing'
-            : null;
+      const kind = spinKinds[code];
       if (kind) {
         const [duration, count] = knobs.slice(4).split(';');
         const events = (spins[kind] ??= []);

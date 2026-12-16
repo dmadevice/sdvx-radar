@@ -1,10 +1,10 @@
 const metrics = [
-  ['notes', 'NOTES', '#00fff2'],
-  ['peak', 'PEAK', '#ff003f'],
-  ['tsumami', 'TSUMAMI', '#ff00ca'],
-  ['tricky', 'TRICKY', '#f9ff00'],
-  ['handtrip', 'HAND-TRIP', '#ba66ff'],
-  ['onehand', 'ONE-HAND', '#00ff74'],
+  ['notes', 'NOTES', '#00fff2', '#002c2a'],
+  ['peak', 'PEAK', '#ff003f', '#2c000b'],
+  ['tsumami', 'TSUMAMI', '#ff00ca', '#2c0023'],
+  ['tricky', 'TRICKY', '#f9ff00', '#2b2c00'],
+  ['handtrip', 'HAND-TRIP', '#ba66ff', '#18002c'],
+  ['onehand', 'ONE-HAND', '#00ff74', '#002c14'],
 ];
 
 const axes = metrics.map((_, i) => [Math.sin((i * Math.PI) / 3), -Math.cos((i * Math.PI) / 3)]);
@@ -33,18 +33,21 @@ function edgeCoverage(distance, major, minor) {
   return distance < 0 ? area : 1 - area;
 }
 
-function createFanBuffer(scale) {
-  const side = 2 * extent * scale;
+function createFanBuffer(scale, maxValue = 2) {
+  const half = Math.min(extent, Math.ceil(radius * reach(maxValue)) + 1);
+  const side = 2 * half * scale;
+  const bounds = [-half, -half, 2 * half, 2 * half];
   const tile = document.createElement('canvas');
   tile.width = tile.height = side;
   const ctx = tile.getContext('2d');
-  return { tile, ctx, scale, side, pixels: ctx.createImageData(side, side) };
+  return { tile, ctx, scale, side, bounds, pixels: ctx.createImageData(side, side) };
 }
 
 // Interpolate RGBA across the six triangles. Canvas linear gradients alone
 // cannot reproduce both the colored tips and the common blue center.
 function fan(values, { tile, ctx, scale, side, pixels }) {
-  const origin = [80, 80, 255, 255];
+  const data = pixels.data;
+  data.fill(0);
   const tips = axes.map(([x, y], i) => {
     // The plot has a fixed 200-point range even when labels show raw scores.
     const r = radius * scale * reach(Math.min(values[i], 2));
@@ -85,10 +88,11 @@ function fan(values, { tile, ctx, scale, side, pixels }) {
         const w = 1 - u - v;
         if (u < 0 || v < 0 || w <= -halfPixel) continue;
         const offset = (row + x) * 4;
-        for (let k = 0; k < 4; k++) {
-          pixels.data[offset + k] = origin[k] * w + a[k] * u + b[k] * v;
-        }
-        if (w < halfPixel) pixels.data[offset + 3] *= edgeCoverage(w * det, major, minor);
+        data[offset] = 80 * w + a[0] * u + b[0] * v;
+        data[offset + 1] = 80 * w + a[1] * u + b[1] * v;
+        data[offset + 2] = 255 * w + a[2] * u + b[2] * v;
+        data[offset + 3] = 255 * w + a[3] * u + b[3] * v;
+        if (w < halfPixel) data[offset + 3] *= edgeCoverage(w * det, major, minor);
       }
     }
   }
@@ -130,27 +134,27 @@ function layer(canvas) {
   return ctx;
 }
 
-const bounds = [-extent, -extent, 2 * extent, 2 * extent];
-
 function drawBase(ctx, values, buffer) {
   ctx.fillStyle = 'rgba(0,0,0,.70)';
   ctx.fill(backdrop);
   const polygon = fan(values, buffer);
-  ctx.drawImage(polygon, ...bounds);
+  ctx.drawImage(polygon, ...buffer.bounds);
   return polygon;
 }
 
-function draw(canvas, values, buffer) {
+function draw(canvas, values, animationBuffer) {
   const ctx = layer(canvas);
-  const polygon = drawBase(ctx, values, buffer ?? createFanBuffer(2));
+  // Final renders only need space for the longest tip and its antialiased edge.
+  const buffer = animationBuffer ?? createFanBuffer(2, Math.max(...values));
+  const polygon = drawBase(ctx, values, buffer);
   // Keep the pulsing glow beneath the text. PNGs use a single canvas.
   if (canvas.isConnected) {
-    layer(document.getElementById('glow')).drawImage(polygon, ...bounds);
+    layer(document.getElementById('glow')).drawImage(polygon, ...buffer.bounds);
     overlay(layer(document.getElementById('labels')), values);
   } else {
     overlay(ctx, values);
   }
-  if (!buffer) polygon.width = 0;
+  if (!animationBuffer) polygon.width = 0;
 }
 
 // Label center, first line height from center, and widths in overlay units.
@@ -191,10 +195,10 @@ function overlay(ctx, values) {
   ctx.lineJoin = 'round';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  for (const [i, [, label, color]] of metrics.entries()) {
+  for (const [i, [, label, color, outline]] of metrics.entries()) {
     const [x, y, widths] = layout[i];
     ctx.fillStyle = color;
-    ctx.strokeStyle = ['#002c2a', '#2c000b', '#2c0023', '#2b2c00', '#18002c', '#002c14'][i];
+    ctx.strokeStyle = outline;
     ctx.lineWidth = 4;
     ctx.font = '900 10px RadarLabels, sans-serif';
     label.split('-').forEach((part, j) => {
