@@ -61,38 +61,36 @@ function fan(values, { tile, ctx, scale, side, pixels }) {
       dy = Math.abs(by - ay);
     const major = Math.max(dx, dy),
       minor = Math.min(dx, dy);
-    const halfPixel = (major + minor) / (2 * det);
+    const band = (major + minor) / 2;
     const left = Math.floor(Math.min(0, ax, bx)),
       right = Math.ceil(Math.max(0, ax, bx)),
       bottom = Math.ceil(Math.max(0, ay, by));
     for (let y = Math.floor(Math.min(0, ay, by)); y < bottom; y++) {
-      // Clip each scanline to the spokes and the outer edge's antialiasing band.
-      // Round outwards so the same pixel-center tests decide boundary coverage.
+      // Round the shared spokes to the nearest pixel boundary. Only the outer edge fades.
       const cy = y + 0.5;
-      const spokeA = (cy * ax) / ay,
-        spokeB = (cy * bx) / by;
+      const spokeA = Math.round((cy * ax) / ay),
+        spokeB = Math.round((cy * bx) / by);
       let start = left,
         end = right;
-      if (ay < 0) start = Math.max(start, Math.floor(spokeA));
-      else end = Math.min(end, Math.ceil(spokeA));
-      if (by > 0) start = Math.max(start, Math.floor(spokeB));
-      else end = Math.min(end, Math.ceil(spokeB));
-      const edge = (det + (major + minor) / 2 - cy * (ax - bx)) / (by - ay);
-      if (by > ay) end = Math.min(end, Math.ceil(edge));
-      if (by < ay) start = Math.max(start, Math.floor(edge));
+      if (ay < 0) start = Math.max(start, spokeA);
+      else end = Math.min(end, spokeA);
+      if (by > 0) start = Math.max(start, spokeB);
+      else end = Math.min(end, spokeB);
+      const edge = (det + band - cy * (ax - bx)) / (by - ay);
+      if (by > ay) end = Math.min(end, Math.round(edge));
+      if (by < ay) start = Math.max(start, Math.round(edge));
       const row = (y + side / 2) * side + side / 2;
       for (let x = start; x < end; x++) {
         const u = ((x + 0.5) * by - cy * bx) / det,
           v = (ax * cy - ay * (x + 0.5)) / det;
-        // Shared spokes only choose the triangle. Fade the outside edge alone.
         const w = 1 - u - v;
-        if (u < 0 || v < 0 || w <= -halfPixel) continue;
+        const distance = w * det;
         const offset = (row + x) * 4;
         data[offset] = 80 * w + a[0] * u + b[0] * v;
         data[offset + 1] = 80 * w + a[1] * u + b[1] * v;
         data[offset + 2] = 255 * w + a[2] * u + b[2] * v;
         data[offset + 3] = 255 * w + a[3] * u + b[3] * v;
-        if (w < halfPixel) data[offset + 3] *= edgeCoverage(w * det, major, minor);
+        if (distance < band) data[offset + 3] *= edgeCoverage(distance, major, minor);
       }
     }
   }
