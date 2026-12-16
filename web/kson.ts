@@ -35,7 +35,7 @@ function laserGraph(points: Pair[], curves: Map<number, number[]>) {
 export function readKsh(text: string): Kson {
   const [header, ...blocks] = text.split(/^[ \t]*--[ \t]*\r?$/m);
   const meta = new Map(
-    header.split(/\r?\n/).map((line) => line.trim().split('=', 2) as [string, string]),
+    header.split('\n').map((line) => line.trim().split('=', 2) as [string, string]),
   );
   let meter = meta.get('beat') ?? '4/4',
     start = 0;
@@ -59,7 +59,7 @@ export function readKsh(text: string): Kson {
   }
   for (const [measure, block] of blocks.entries()) {
     const lines = block
-      .split(/\r?\n/)
+      .split('\n')
       .map((s) => s.trim())
       .filter((s) => s && !s.startsWith('#') && !s.startsWith('//'));
     if (!lines.length && measure === blocks.length - 1) break;
@@ -108,6 +108,7 @@ export function readKsh(text: string): Kson {
           points[side].push([t, wide[side] && c === 'C' ? 0.25 : wide[side] && c === 'b' ? 0.75 : x]);
         }
       }
+      if (knobs.length === 2) continue;
       const code = knobs.slice(2, 4);
       const kind = ['@(', '@)'].includes(code)
         ? 'spin'

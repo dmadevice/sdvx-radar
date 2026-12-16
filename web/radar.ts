@@ -314,7 +314,9 @@ function spins(chart: Chart, paths: Path[]) {
     time: chart.clock(points[0].tick),
     weight: points[0].tick === points[1].tick ? 2 : 1,
   }));
-  const chips = chart.lanes.flat().filter((n) => !n.length);
+  type TimedNote = { tick: number; time: number };
+  const timed = ({ tick }: { tick: number }) => ({ tick, time: chart.clock(tick) });
+  let chips: TimedNote[] | undefined, turns: TimedNote[] | undefined;
   let total = 0;
   for (const lane of chart.lasers)
     for (let i = 0; i + 1 < lane.length; i++) {
@@ -326,13 +328,16 @@ function spins(chart: Chart, paths: Path[]) {
       const start = chart.clock(tick),
         duration = f(f(60 / chart.tempoAt(tick).bpm) * beats),
         end = f(start + duration);
+      chips ??= chart.lanes.flat().filter((n) => !n.length).map(timed);
       if (base === 5) {
-        let count = chips.filter((n) => n.tick >= tick && chart.clock(n.tick) <= end).length;
-        for (const path of paths)
-          for (const [first] of runs(path.directions)) {
-            const t = path.points[first].tick;
-            if (t >= tick && chart.clock(t) <= end) count += 2;
-          }
+        if (!turns) {
+          turns = [];
+          for (const path of paths)
+            for (const [first] of runs(path.directions)) turns.push(timed(path.points[first]));
+        }
+        let count = 0;
+        for (const chip of chips) if (chip.tick >= tick && chip.time <= end) count++;
+        for (const turn of turns) if (turn.tick >= tick && turn.time <= end) count += 2;
         total += unit * count;
       } else if (base === 4 || duration <= 3) {
         const first = start + 0.1;
@@ -340,10 +345,9 @@ function spins(chart: Chart, paths: Path[]) {
           if (first < time && time < end + 0.25) total += (8 * unit * weight) / (time <= end ? 1 : 2);
         const last =
           base === 1 || base === 4 ? min(f(start + duration / 2), start + duration / 3 + 0.25) : end;
-        total +=
-          8 *
-          unit *
-          chips.filter((n) => first < chart.clock(n.tick) && chart.clock(n.tick) < last).length;
+        let count = 0;
+        for (const { time } of chips) if (first < time && time < last) count++;
+        total += 8 * unit * count;
       }
     }
   return bend(total, 100 * unit, 0.275);

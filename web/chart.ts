@@ -122,7 +122,7 @@ export function vox(text: string) {
   chart.lanes = [3, 4, 5, 6, 2, 7].map((i) =>
     lines('TRACK' + i)
       .map((line) => {
-        const [pos, length] = line.split(/\s+/);
+        const [pos, length] = line.split(/\s+/, 2);
         return { tick: tick(pos), length: +length };
       })
       .sort(byTick),
