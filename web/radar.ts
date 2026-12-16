@@ -257,26 +257,52 @@ function handtrip(hits: Contact[], spans: Stretch[][], paths: Path[][], duration
   return floor(bend(bend(value, 100, 0.78), 150, 0.5625));
 }
 
-function cameraRange(chart: Chart, kind: string, index: string, left: number, right: number) {
+function cameraValue(token: string) {
+  if (token.startsWith('d')) {
+    const degrees = f(Number(token.slice(1)));
+    return f(f(degrees * f(Math.PI)) * f(1 / 180));
+  }
+  if (token.startsWith('f')) return f(numeric(token));
+  return numeric(token);
+}
+
+function cameraRange(
+  chart: Chart,
+  kind: string,
+  index: string,
+  center: number,
+  left: number,
+  right: number,
+) {
   let c = (right - left) / 2,
     b = left + c,
     low = 0,
     high = 0;
+  const curve = (x: number) => b * x * x + c * x;
+  function include(value: number) {
+    low = min(low, value);
+    high = max(high, value);
+  }
   for (const row of chart.controllers) {
     if (row[0] === 'Realize' && row[1] === index) {
-      const [l, center, r] = row.slice(3, 6).map(numeric);
+      const [l, mid, r] = row.slice(3, 6).map(cameraValue);
+      center = mid;
       c = (r - l) / 2;
       b = l - center + c;
     } else if (row[0] === kind) {
-      const [start, end] = row
-        .slice(3, 5)
-        .map(numeric)
-        .sort((x, y) => x - y);
-      const vertex = b ? max(start, min(end, -c / (2 * b))) : start;
-      for (const x of [start, end, vertex]) {
-        const v = b * x * x + c * x;
-        low = min(low, v);
-        high = max(high, v);
+      // f (direct) and d (degrees) are absolute endpoints, not curve inputs.
+      const inputs: number[] = [];
+      for (const token of row.slice(3, 5)) {
+        const value = cameraValue(token);
+        if (/^[fd]/.test(token)) include(value - center);
+        else {
+          inputs.push(value);
+          include(curve(value));
+        }
+      }
+      if (inputs.length === 2 && b) {
+        const vertex = -c / (2 * b);
+        if (min(...inputs) < vertex && vertex < max(...inputs)) include(curve(vertex));
       }
     }
   }
@@ -372,8 +398,8 @@ function tricky(chart: Chart, lasers: Path[]) {
   const rad = Math.PI / 180;
   const camera =
     unit *
-    (cameraRange(chart, 'CAM_Radi', '3', 43, 50) +
-      cameraRange(chart, 'CAM_RotX', '4', 25 * rad, 48.5 * rad));
+    (cameraRange(chart, 'CAM_Radi', '3', f(60.12), 43, 50) +
+      cameraRange(chart, 'CAM_RotX', '4', f(41.28 * rad), 25 * rad, 48.5 * rad));
   const terms = [camera, jacks(chart), spins(chart, lasers), tempoScore(chart)];
   const largest = max(...terms);
   const value =
