@@ -12,8 +12,6 @@ const radius = 170;
 const reach = (x) => (x > 1 ? 1 + 0.65 * (x - 1) : Math.max(0.1, x));
 const clamp = (x) => Math.min(1, Math.max(0, x));
 
-const extent = Math.ceil(radius * reach(2));
-
 function rgba(v) {
   const mid = clamp((v - 0.75) * 4),
     hot = clamp((v - 1) * 2);
@@ -23,79 +21,6 @@ function rgba(v) {
     255 - 230 * hot,
     150 + 50 * clamp(v) + 30 * clamp((v - 1.11) / 0.16),
   ].map(Math.floor);
-}
-
-// Area of a unit pixel inside the edge, in cross-product coordinates.
-// The cut is a triangle near a corner and a trapezoid through the middle.
-function edgeCoverage(distance, major, minor) {
-  const inset = (major + minor) / 2 - Math.abs(distance);
-  const area = inset < minor ? (inset * inset) / (2 * major * minor) : 0.5 - Math.abs(distance) / major;
-  return distance < 0 ? area : 1 - area;
-}
-
-function createFanBuffer(scale, maxValue = 2) {
-  const half = Math.min(extent, Math.ceil(radius * reach(maxValue)) + 1);
-  const side = 2 * half * scale;
-  const bounds = [-half, -half, 2 * half, 2 * half];
-  const tile = document.createElement('canvas');
-  tile.width = tile.height = side;
-  const ctx = tile.getContext('2d');
-  return { tile, ctx, scale, side, bounds, pixels: ctx.createImageData(side, side) };
-}
-
-// Interpolate RGBA across the six triangles. Canvas linear gradients alone
-// cannot reproduce both the colored tips and the common blue center.
-function fan(values, { tile, ctx, scale, side, pixels }) {
-  const data = pixels.data;
-  data.fill(0);
-  const tips = axes.map(([x, y], i) => {
-    // The plot has a fixed 200-point range even when labels show raw scores.
-    const r = radius * scale * reach(Math.min(values[i], 2));
-    return [x * r, y * r, rgba(values[i])];
-  });
-  for (let i = 0; i < 6; i++) {
-    const [ax, ay, a] = tips[i],
-      [bx, by, b] = tips[(i + 1) % 6];
-    const det = ax * by - ay * bx;
-    const dx = Math.abs(bx - ax),
-      dy = Math.abs(by - ay);
-    const major = Math.max(dx, dy),
-      minor = Math.min(dx, dy);
-    const band = (major + minor) / 2;
-    const left = Math.floor(Math.min(0, ax, bx)),
-      right = Math.ceil(Math.max(0, ax, bx)),
-      bottom = Math.ceil(Math.max(0, ay, by));
-    for (let y = Math.floor(Math.min(0, ay, by)); y < bottom; y++) {
-      // Round the shared spokes to the nearest pixel boundary. Only the outer edge fades.
-      const cy = y + 0.5;
-      const spokeA = Math.round((cy * ax) / ay),
-        spokeB = Math.round((cy * bx) / by);
-      let start = left,
-        end = right;
-      if (ay < 0) start = Math.max(start, spokeA);
-      else end = Math.min(end, spokeA);
-      if (by > 0) start = Math.max(start, spokeB);
-      else end = Math.min(end, spokeB);
-      const edge = (det + band - cy * (ax - bx)) / (by - ay);
-      if (by > ay) end = Math.min(end, Math.round(edge));
-      if (by < ay) start = Math.max(start, Math.round(edge));
-      const row = (y + side / 2) * side + side / 2;
-      for (let x = start; x < end; x++) {
-        const u = ((x + 0.5) * by - cy * bx) / det,
-          v = (ax * cy - ay * (x + 0.5)) / det;
-        const w = 1 - u - v;
-        const distance = w * det;
-        const offset = (row + x) * 4;
-        data[offset] = 80 * w + a[0] * u + b[0] * v;
-        data[offset + 1] = 80 * w + a[1] * u + b[1] * v;
-        data[offset + 2] = 255 * w + a[2] * u + b[2] * v;
-        data[offset + 3] = 255 * w + a[3] * u + b[3] * v;
-        if (distance < band) data[offset + 3] *= edgeCoverage(distance, major, minor);
-      }
-    }
-  }
-  ctx.putImageData(pixels, 0, 0);
-  return tile;
 }
 
 // The reference hexagon has a 69-unit radius, with the overlay centered on it.
@@ -132,27 +57,174 @@ function layer(canvas) {
   return ctx;
 }
 
-function drawBase(ctx, values, buffer) {
-  ctx.fillStyle = 'rgba(0,0,0,.70)';
-  ctx.fill(backdrop);
-  const polygon = fan(values, buffer);
-  ctx.drawImage(polygon, ...buffer.bounds);
-  return polygon;
+function fanTips(values) {
+  return axes.map(([x, y], i) => {
+    const r = radius * reach(Math.min(values[i], 2));
+    return [x * r, y * r, rgba(values[i])];
+  });
 }
 
-function draw(canvas, values, animationBuffer) {
-  const ctx = layer(canvas);
-  // Final renders only need space for the longest tip and its antialiased edge.
-  const buffer = animationBuffer ?? createFanBuffer(2, Math.max(...values));
-  const polygon = drawBase(ctx, values, buffer);
-  // Keep the pulsing glow beneath the text. PNGs use a single canvas.
-  if (canvas.isConnected) {
-    layer(document.getElementById('glow')).drawImage(polygon, ...buffer.bounds);
-    overlay(layer(document.getElementById('labels')), values);
-  } else {
-    overlay(ctx, values);
+// Hardware interpolation of straight RGBA, premultiplied only after interpolation.
+function createMesh() {
+  const tile = document.createElement('canvas');
+  tile.width = tile.height = 1200;
+  const gl = tile.getContext('webgl', { antialias: false, depth: false });
+  if (!gl) return null;
+  function initialize() {
+    // The clip bounds and AA distances are measured in 1200px framebuffer units.
+    if (
+      gl.drawingBufferWidth === tile.width &&
+      gl.drawingBufferHeight === tile.height &&
+      gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT)?.precision
+    ) {
+      const render = compileMesh(gl, tile);
+      if (render) return render;
+    }
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return null;
   }
-  if (!animationBuffer) polygon.width = 0;
+  let render = initialize();
+  if (!render) return null;
+  tile.addEventListener('webglcontextlost', (event) => {
+    if (!render) return;
+    event.preventDefault();
+    render = null;
+    rendererUnavailable();
+  });
+  tile.addEventListener('webglcontextrestored', () => {
+    render = initialize();
+    if (render) rendererRestored();
+  });
+  return (tips) => (render && !gl.isContextLost() ? render(tips) : null);
+}
+
+function compileMesh(gl, tile) {
+  const program = gl.createProgram();
+  function attach(type, source) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    gl.attachShader(program, shader);
+    gl.deleteShader(shader);
+  }
+  attach(gl.VERTEX_SHADER, `
+    attribute vec2 position;
+    attribute vec4 color;
+    attribute vec2 edge;
+    attribute vec4 bounds;
+    varying highp vec4 limits;
+    varying highp vec4 tint;
+    varying highp vec2 coverage;
+    void main() {
+      // Extend every spoke by the same factor so adjacent triangles still share
+      // endpoints. Even the smallest triangle has a 29px altitude at 1200px.
+      const float expand = 1.04;
+      const vec4 origin = vec4(80., 80., 255., 255.);
+      gl_Position = vec4(position * expand / vec2(300., -300.), 0., 1.);
+      tint = origin + (color - origin) * expand;
+      float w = position == vec2(0.) ? 1. : 1. - expand;
+      coverage = vec2(w * edge.x, edge.y);
+      limits = bounds;
+    }`);
+  attach(gl.FRAGMENT_SHADER, `
+    precision highp float;
+    varying vec4 tint;
+    varying vec2 coverage;
+    varying vec4 limits;
+    void main() {
+      // Clip to the original triangle bounds at acute tips, where extending an
+      // edge past its endpoint would otherwise color extra pixels.
+      vec2 p = vec2(gl_FragCoord.x - 600., 600. - gl_FragCoord.y);
+      if (any(lessThan(p, limits.xy)) || any(greaterThan(p, limits.zw))) discard;
+      // Area covered by the outer edge, in units of the edge's major axis.
+      float d = coverage.x;
+      float minor = coverage.y;
+      float inset = 0.5 * (1.0 + minor) - abs(d);
+      float alpha = 1.0;
+      if (inset <= 0.0) {
+        if (d < 0.0) discard;
+      } else {
+        float area = inset < minor ? inset * inset / (2.0 * minor) : 0.5 - abs(d);
+        alpha = d < 0.0 ? area : 1.0 - area;
+      }
+      // Match ImageData's 8-bit straight color before premultiplication.
+      vec4 c = clamp(floor(tint + 0.5), 0.0, 255.0);
+      c.a = floor(c.a * alpha + 0.5) / 255.0;
+      gl_FragColor = vec4(c.rgb * (c.a / 255.0), c.a);
+    }`);
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+  gl.useProgram(program);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  for (const [name, size, offset] of [
+    ['position', 2, 0],
+    ['color', 4, 8],
+    ['edge', 2, 24],
+    ['bounds', 4, 32],
+  ]) {
+    const index = gl.getAttribLocation(program, name);
+    gl.enableVertexAttribArray(index);
+    gl.vertexAttribPointer(index, size, gl.FLOAT, false, 48, offset);
+  }
+  // Each triangle has its own edge equation. Keep all six in one draw.
+  const vertices = new Float32Array(6 * 3 * 12);
+  return (tips) => {
+    for (let i = 0; i < 6; i++) {
+      const [ax, ay, a] = tips[i],
+        [bx, by, b] = tips[(i + 1) % 6];
+      const dx = Math.abs(bx - ax),
+        dy = Math.abs(by - ay);
+      const major = Math.max(dx, dy);
+      const height = (2 * (ax * by - ay * bx)) / major;
+      const slope = Math.min(dx, dy) / major;
+      const edge = [
+        height,
+        slope,
+        Math.floor(2 * Math.min(0, ax, bx)),
+        Math.floor(2 * Math.min(0, ay, by)),
+        Math.ceil(2 * Math.max(0, ax, bx)),
+        Math.ceil(2 * Math.max(0, ay, by)),
+      ];
+      vertices.set([0, 0, 80, 80, 255, 255, ...edge], i * 36);
+      vertices.set([ax, ay, ...a, ...edge], i * 36 + 12);
+      vertices.set([bx, by, ...b, ...edge], i * 36 + 24);
+    }
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STREAM_DRAW);
+    gl.drawArrays(gl.TRIANGLES, 0, 18);
+    return tile;
+  };
+}
+
+// Undefined until first use, null if WebGL is unavailable.
+let mesh;
+function renderMesh(values) {
+  if (mesh === undefined) mesh = createMesh();
+  return mesh?.(fanTips(values));
+}
+
+function drawBase(ctx, tile) {
+  ctx.fillStyle = 'rgba(0,0,0,.70)';
+  ctx.fill(backdrop);
+  ctx.drawImage(tile, -300, -300, 600, 600);
+}
+
+function drawLive(values) {
+  const tile = renderMesh(values);
+  if (!tile) return rendererUnavailable();
+  const glow = layer($('glow'));
+  glow.drawImage(tile, -300, -300, 600, 600);
+  drawBase(layer(canvas), glow.canvas);
+  liveOverlay(values);
+}
+
+function drawExport(png, values) {
+  const tile = renderMesh(values);
+  if (!tile) return rendererUnavailable();
+  const ctx = layer(png);
+  drawBase(ctx, tile);
+  drawCaptions(prepareText(ctx), values);
+  return true;
 }
 
 // Label center, first line height from center, and widths in overlay units.
@@ -166,33 +238,39 @@ const layout = [
 ];
 
 function drawGrid(ctx) {
-  ctx.scale(unit, unit);
   ctx.fillStyle = 'rgba(255,255,255,.59)';
   ctx.fill(grid);
 }
 
 function favicon() {
-  // Clockwise from NOTES. Fit the longest tip just inside the icon.
-  const values = [49, 93, 130, 120, 138, 100].map((score) => score / 100);
+  const values = [0.49, 0.93, 1.3, 1.2, 1.38, 1];
+  const tile = renderMesh(values);
+  if (!tile) return null;
   const icon = document.createElement('canvas');
   icon.width = icon.height = 64;
   const ctx = icon.getContext('2d');
   const scale = 31 / (radius * reach(Math.max(...values)));
   ctx.setTransform(scale, 0, 0, scale, 32, 32);
   ctx.imageSmoothingQuality = 'high';
-  drawBase(ctx, values, createFanBuffer(128 / extent));
+  drawBase(ctx, tile);
+  ctx.scale(unit, unit);
   drawGrid(ctx);
-  // A second pass boosts opacity at tab size while keeping the corners clear.
+  // Boost opacity at tab size while keeping the corners transparent.
   ctx.resetTransform();
   ctx.drawImage(icon, 0, 0);
-  return icon.toDataURL();
+  return icon;
 }
 
-function overlay(ctx, values) {
-  drawGrid(ctx);
+function prepareText(ctx) {
+  ctx.scale(unit, unit);
   ctx.lineJoin = 'round';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  return ctx;
+}
+
+function drawCaptions(ctx, values) {
+  drawGrid(ctx);
   for (const [i, [, label, color, outline]] of metrics.entries()) {
     const [x, y, widths] = layout[i];
     ctx.fillStyle = color;
@@ -209,13 +287,39 @@ function overlay(ctx, values) {
       ctx.fillText(part, 0, 0);
       ctx.restore();
     });
-    ctx.strokeStyle = '#03060e';
-    ctx.fillStyle = '#f4f8ff';
-    ctx.lineWidth = 3;
-    ctx.font = '900 11.5px RadarLabels, sans-serif';
-    const value = Math.round(values[i] * 100);
-    const numberY = y + 13 + 11.5 * (widths.length - 1);
-    ctx.strokeText(value, x, numberY);
-    ctx.fillText(value, x, numberY);
+    if (values) {
+      scoreStyle(ctx);
+      drawScore(ctx, values, i);
+    }
   }
+}
+
+function scoreStyle(ctx) {
+  ctx.strokeStyle = '#03060e';
+  ctx.fillStyle = '#f4f8ff';
+  ctx.lineWidth = 3;
+  ctx.font = '900 11.5px RadarLabels, sans-serif';
+}
+
+function drawScore(ctx, values, i) {
+  const [x, y, widths] = layout[i];
+  const value = Math.round(values[i] * 100);
+  const numberY = y + 13 + 11.5 * (widths.length - 1);
+  ctx.strokeText(value, x, numberY);
+  ctx.fillText(value, x, numberY);
+}
+
+// Keep the grid and metric names on their own layer. Only scores change.
+let captionsReady = false;
+function prepareCaptions() {
+  if (captionsReady) return;
+  drawCaptions(prepareText(layer($('captions'))));
+  captionsReady = true;
+}
+
+function liveOverlay(values) {
+  prepareCaptions();
+  const ctx = prepareText(layer($('labels')));
+  scoreStyle(ctx);
+  for (let i = 0; i < layout.length; i++) drawScore(ctx, values, i);
 }

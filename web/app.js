@@ -1,23 +1,36 @@
 const $ = (id) => document.getElementById(id);
 const canvas = document.querySelector('canvas');
-document.fonts.load('900 16px RadarLabels');
 let current,
   worker,
   frame,
   copyTimer,
   displayed = metrics.map(() => 0);
 
+const gpuError = 'Unable to render the radar. A compatible browser and GPU with WebGL are required.';
+
+function rendererUnavailable() {
+  $('status').textContent = gpuError;
+  $('export').disabled = true;
+  canvas.parentElement.style.visibility = 'hidden';
+}
+
+function rendererRestored() {
+  if ($('status').textContent === gpuError) $('status').textContent = '';
+  $('export').disabled = false;
+  canvas.parentElement.style.visibility = '';
+  if (current) drawLive(displayed);
+  setFavicon();
+}
+
 function animate(scores, instant) {
   cancelAnimationFrame(frame);
   const target = metrics.map(([key]) => scores[key] / 100);
-  // Only pending animation frames keep this scratch buffer alive.
-  let buffer;
   const start = performance.now();
   let completed = 0;
-  function advance(now) {
+  function advance(now, initial = false) {
     // Count easing steps from the start so fractional frame time isn't lost.
     const due = Math.round(((now - start) * 60) / 1000);
-    if (buffer && due <= completed) {
+    if (!initial && due <= completed) {
       frame = requestAnimationFrame(advance);
       return;
     }
@@ -30,15 +43,11 @@ function animate(scores, instant) {
       });
     }
     const done = instant || displayed.every((v, i) => Math.abs(target[i] - v) < 0.00001);
-    if (done) {
-      displayed = target;
-      if (buffer) buffer.tile.width = 0;
-      buffer = null;
-    } else buffer ??= createFanBuffer(1);
-    draw(canvas, displayed, buffer);
+    if (done) displayed = target;
+    drawLive(displayed);
     if (!done) frame = requestAnimationFrame(advance);
   }
-  advance(start);
+  advance(start, true);
 }
 
 function updateScores(instant) {
@@ -168,10 +177,8 @@ $('export').onclick = () => {
   const png = document.createElement('canvas');
   png.width = canvas.width;
   png.height = canvas.height;
-  draw(
-    png,
-    metrics.map(([key]) => current.scores[key] / 100),
-  );
+  const values = metrics.map(([key]) => current.scores[key] / 100);
+  if (!drawExport(png, values)) return;
   const link = document.createElement('a');
   link.download = current.file.replace(/\.[^.]+$/, '') + '-radar.png';
   png.toBlob((blob) => {
@@ -181,24 +188,86 @@ $('export').onclick = () => {
   });
 };
 
-document.fonts.ready.then(() => {
-  if (current) overlay(layer($('labels')), displayed);
-});
+// Cache fallback text while loading. Only a successful load changes the glyphs.
+document.fonts.load('900 16px RadarLabels').then(
+  () => {
+    captionsReady = false;
+    if (current) liveOverlay(displayed);
+  },
+  () => {
+    // Keep the cached sans-serif captions if RadarLabels is unavailable.
+  },
+);
 
+let iconStarted = false;
 function setFavicon() {
+  if (iconStarted) return;
+  iconStarted = true;
+  document.removeEventListener('visibilitychange', backgroundIcon);
   const icon = document.querySelector('link[rel="icon"]');
-  const key = 'sdvx-radar:icon:v2';
-  let png;
+  const key = 'sdvx-radar:icon:v4';
   try {
-    png = localStorage.getItem(key);
-    if (!png?.startsWith('data:image/png;base64,')) {
-      png = favicon();
-      localStorage.setItem(key, png);
+    const cached = localStorage.getItem(key);
+    if (cached?.startsWith('data:image/png;base64,')) {
+      icon.href = cached;
+      return;
     }
   } catch {
-    // Local files and private browsing can disable storage.
+    // Storage can be disabled on local files or in private browsing.
   }
-  icon.href = png || favicon();
+  const image = favicon();
+  if (!image) {
+    iconStarted = false;
+    return rendererUnavailable();
+  }
+  image.toBlob((blob) => {
+    if (!blob) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      icon.href = reader.result;
+      try {
+        localStorage.setItem(key, reader.result);
+      } catch {
+        // The icon still works without a cache.
+      }
+    };
+    reader.readAsDataURL(blob);
+  });
 }
 
-setFavicon();
+// Hidden tabs may not paint until focused. Start the icon independently there.
+function backgroundIcon() {
+  if (document.hidden) setTimeout(setFavicon, 0);
+}
+document.addEventListener('visibilitychange', backgroundIcon);
+backgroundIcon();
+
+// On cache misses the favicon already warmed the shader.
+function warmMesh() {
+  if (mesh === undefined && !renderMesh(axes.map(() => 1))) rendererUnavailable();
+}
+
+// Keep preparation off the upload page's first paint path.
+let paintObserver;
+// Some browsers advertise paint timing but never deliver the entry.
+let warmupTimer = setTimeout(scheduleWarmup, 3000);
+function scheduleWarmup() {
+  if (warmupTimer === undefined) return;
+  clearTimeout(warmupTimer);
+  warmupTimer = undefined;
+  paintObserver?.disconnect();
+  for (const task of [setFavicon, warmMesh, prepareCaptions]) {
+    if (window.requestIdleCallback) window.requestIdleCallback(task, { timeout: 1000 });
+    else setTimeout(task, 0);
+  }
+}
+
+if (window.PerformanceObserver?.supportedEntryTypes?.includes('paint')) {
+  paintObserver = new PerformanceObserver((entries) => {
+    if (!entries.getEntriesByName('first-contentful-paint').length) return;
+    scheduleWarmup();
+  });
+  paintObserver.observe({ type: 'paint', buffered: true });
+} else {
+  requestAnimationFrame(() => requestAnimationFrame(scheduleWarmup));
+}
