@@ -25,29 +25,23 @@ function rendererRestored() {
 function animate(scores, instant) {
   cancelAnimationFrame(frame);
   const target = metrics.map(([key]) => scores[key] / 100);
-  const start = performance.now();
-  let completed = 0;
-  function advance(now, initial = false) {
-    // Count easing steps from the start so fractional frame time isn't lost.
-    const due = Math.round(((now - start) * 60) / 1000);
-    if (!initial && due <= completed) {
-      frame = requestAnimationFrame(advance);
-      return;
-    }
-    // Bound catch-up work after a suspended tab resumes.
-    const stop = Math.min(due, completed + 10);
-    for (; completed < stop; completed++) {
-      displayed = displayed.map((x, i) => {
-        const diff = target[i] - x;
-        return x + Math.sign(diff) * Math.min(Math.abs(diff), Math.max(Math.abs(diff) * 0.16, 0.001));
-      });
-    }
+  let previous = performance.now();
+  function advance(now) {
+    // Scale the original 16% easing and minimum step to the display's refresh rate.
+    const steps = Math.max(0, (now - previous) * 0.06);
+    previous = Math.max(previous, now);
+    const ease = 1 - 0.84 ** steps;
+    displayed = displayed.map((x, i) => {
+      const diff = target[i] - x;
+      const move = Math.max(Math.abs(diff) * ease, 0.001 * steps);
+      return x + Math.sign(diff) * Math.min(Math.abs(diff), move);
+    });
     const done = instant || displayed.every((v, i) => Math.abs(target[i] - v) < 0.00001);
     if (done) displayed = target;
     drawLive(displayed, done);
     if (!done) frame = requestAnimationFrame(advance);
   }
-  advance(start, true);
+  advance(previous);
 }
 
 function updateScores(instant) {
@@ -242,38 +236,22 @@ function backgroundIcon() {
 document.addEventListener('visibilitychange', backgroundIcon);
 backgroundIcon();
 
-// On cache misses the favicon already warmed the shader.
-function warmMesh() {
-  if (mesh === undefined && !renderMesh(axes.map(() => 1))) rendererUnavailable();
+// Exercise the same WebGL-to-canvas copies as a live frame while idle.
+// Only the score canvas participates in painting, so leave it transparent.
+function warmRadar() {
+  if (current) return;
+  drawLive(displayed, false);
+  layer($('labels'));
 }
 
-// A first paint of a 2D canvas can stall Floorp. Clear the empty score
-// layer while idle so this happens before the polygon starts moving.
-function warmScores() {
-  if (!current) layer($('labels'));
-}
-
-// Keep preparation off the upload page's first paint path.
-let paintObserver;
-// Some browsers advertise paint timing but never deliver the entry.
-let warmupTimer = setTimeout(scheduleWarmup, 3000);
+// Give the upload text a paint with the bundled fonts before starting WebGL.
 function scheduleWarmup() {
-  if (warmupTimer === undefined) return;
-  clearTimeout(warmupTimer);
-  warmupTimer = undefined;
-  paintObserver?.disconnect();
-  for (const task of [warmScores, setFavicon, warmMesh, prepareCaptions]) {
+  for (const task of [warmRadar, setFavicon]) {
     if (window.requestIdleCallback) window.requestIdleCallback(task, { timeout: 1000 });
     else setTimeout(task, 0);
   }
 }
 
-if (window.PerformanceObserver?.supportedEntryTypes?.includes('paint')) {
-  paintObserver = new PerformanceObserver((entries) => {
-    if (!entries.getEntriesByName('first-contentful-paint').length) return;
-    scheduleWarmup();
-  });
-  paintObserver.observe({ type: 'paint', buffered: true });
-} else {
+document.fonts.ready.then(() => {
   requestAnimationFrame(() => requestAnimationFrame(scheduleWarmup));
-}
+});

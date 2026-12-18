@@ -15,24 +15,26 @@ const worker = await build({
 const source = JSON.stringify(worker.outputFiles[0].text);
 const scripts = [`const analyzerSource = ${source}`, await read('plot.js'), await read('app.js')];
 const app = (await transform(scripts.join(';\n'), { ...options, format: 'iife' })).code;
-const css = (await transform(await read('style.css'), { ...options, loader: 'css' })).code;
+// Keep both fonts in the initial response so a cold reload doesn't paint
+// fallback text while the renderer starts up.
+let css = (await transform(await read('style.css'), { ...options, loader: 'css' })).code;
+for (const file of ['roboto-mono.woff2', 'radar-labels.woff2']) {
+  const font = await readFile('web/' + file, 'base64');
+  css = css.replaceAll(file, `data:font/woff2;base64,${font}`);
+}
 const html = (await read('index.html'))
   .replace('<script src="entry.js"></script>', '')
   .replace('</body>', () => `<script>${app.replace(/<\/script/gi, '<\\/script')}</script></body>`)
   .replace('<link rel="stylesheet" href="style.css" />', () => `<style>${css}</style>`);
 
 const files = {};
-const fonts = ['roboto-mono.woff2', 'radar-labels.woff2'];
 const license = await readFile('LICENSE', 'utf8');
 const fontLicense = await read('FONTS-LICENSE.txt');
-for (const file of fonts) files[file] = await readFile('web/' + file);
 files['LICENSE'] = Buffer.from(license);
 files['FONTS-LICENSE.txt'] = Buffer.from(fontLicense);
 files['.nojekyll'] = Buffer.alloc(0);
 
-// Cross-origin font preloads fail on file://, where CSS can load the files directly.
-const preload = `<script>if(location.protocol!=="file:")for(const href of ${JSON.stringify(fonts)})document.head.append(Object.assign(document.createElement("link"),{rel:"preload",as:"font",type:"font/woff2",crossOrigin:"anonymous",href}))</script>`;
-files['index.html'] = Buffer.from(html.replace('<style>', preload + '<style>'));
+files['index.html'] = Buffer.from(html);
 
 await rm('_pages', { recursive: true, force: true });
 await mkdir('_pages');
@@ -41,11 +43,9 @@ await mkdir('dist', { recursive: true });
 await writeFile('dist/sdvx-radar-pages.zip', zipSync(files, { level: 9 }));
 
 // The standalone build embeds the same assets and notices.
-let standalone = html.replace(
+const standalone = html.replace(
   '</body>',
   () => `<script type="text/plain">${license}\n${fontLicense}</script></body>`,
 );
-for (const file of fonts)
-  standalone = standalone.replaceAll(file, `data:font/woff2;base64,${files[file].toString('base64')}`);
 await writeFile('dist/sdvx-radar.html', standalone);
 console.log('Built _pages, dist/sdvx-radar-pages.zip and dist/sdvx-radar.html');
