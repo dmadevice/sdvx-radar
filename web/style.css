@@ -335,6 +335,11 @@ canvas {
 #filename:hover {
   color: var(--accent);
 }
+/* Keep "Copied!" as wide as "Copy values" so the buttons beside it don't move. */
+#copy-label {
+  display: inline-block;
+  min-width: 11ch;
+}
 
 footer {
   position: relative;
