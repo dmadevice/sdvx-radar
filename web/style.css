@@ -135,6 +135,15 @@ footer {
     opacity 0.2s,
     visibility 0s 0.2s;
 }
+/* Let the empty score canvas participate in painting during warmup.
+   At zero opacity Firefox skips the entire subtree. */
+#visual[inert] {
+  opacity: 0.01;
+}
+#visual[inert] #labels {
+  visibility: visible;
+  pointer-events: none;
+}
 #upload {
   position: relative;
   display: grid;

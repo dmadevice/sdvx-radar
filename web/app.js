@@ -247,6 +247,12 @@ function warmMesh() {
   if (mesh === undefined && !renderMesh(axes.map(() => 1))) rendererUnavailable();
 }
 
+// A first paint of a 2D canvas can stall Floorp. Clear the empty score
+// layer while idle so this happens before the polygon starts moving.
+function warmScores() {
+  if (!current) layer($('labels'));
+}
+
 // Keep preparation off the upload page's first paint path.
 let paintObserver;
 // Some browsers advertise paint timing but never deliver the entry.
@@ -256,7 +262,7 @@ function scheduleWarmup() {
   clearTimeout(warmupTimer);
   warmupTimer = undefined;
   paintObserver?.disconnect();
-  for (const task of [setFavicon, warmMesh, prepareCaptions]) {
+  for (const task of [warmScores, setFavicon, warmMesh, prepareCaptions]) {
     if (window.requestIdleCallback) window.requestIdleCallback(task, { timeout: 1000 });
     else setTimeout(task, 0);
   }
