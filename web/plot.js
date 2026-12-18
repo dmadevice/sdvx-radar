@@ -209,10 +209,22 @@ function drawBase(ctx, tile) {
   ctx.drawImage(tile, -300, -300, 600, 600);
 }
 
-function drawLive(values) {
+// Constrain compositor damage to the mesh after score changes settle.
+// Coordinates span -300..300. Leave 1% around the tips for edge filtering.
+function glowClip(values) {
+  const tips = fanTips(values);
+  const x = tips.map(([x]) => x);
+  const y = tips.map(([, y]) => y);
+  const inset = (extent) => Math.floor(49 - extent / 6) + '%';
+  const edges = [-Math.min(...y), Math.max(...x), Math.max(...y), -Math.min(...x)];
+  return 'inset(' + edges.map(inset).join(' ') + ')';
+}
+
+function drawLive(values, settled = true) {
   const tile = renderMesh(values);
   if (!tile) return rendererUnavailable();
   const glow = layer($('glow'));
+  glow.canvas.style.clipPath = settled ? glowClip(values) : '';
   glow.drawImage(tile, -300, -300, 600, 600);
   drawBase(layer(canvas), glow.canvas);
   liveOverlay(values);

@@ -44,7 +44,7 @@ function animate(scores, instant) {
     }
     const done = instant || displayed.every((v, i) => Math.abs(target[i] - v) < 0.00001);
     if (done) displayed = target;
-    drawLive(displayed);
+    drawLive(displayed, done);
     if (!done) frame = requestAnimationFrame(advance);
   }
   advance(start, true);
