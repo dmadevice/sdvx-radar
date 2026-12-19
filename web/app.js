@@ -241,6 +241,14 @@ backgroundIcon();
 function warmRadar() {
   if (current) return;
   drawLive(displayed, false);
+  // Floorp can pause painting as new scores appear. Exercise both passes
+  // for the clamped range while idle, then clear before the next paint.
+  const ctx = prepareText(layer($('labels')));
+  scoreStyle(ctx);
+  for (let value = 0; value <= 200; value++) {
+    ctx.strokeText(value, 0, 0);
+    ctx.fillText(value, 0, 0);
+  }
   layer($('labels'));
 }
 
