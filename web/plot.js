@@ -23,23 +23,33 @@ function rgba(v) {
   ].map(Math.floor);
 }
 
-// The reference hexagon has a 69-unit radius, with the overlay centered on it.
+// The overlay spans 69 units. The background texture has a slightly taller
+// hexagon than a regular one, with a two-pixel inset border.
 const unit = radius / 69;
-const rimOffset = 1 / Math.cos(Math.PI / 6);
 
-function hexagon(r, reverse = false) {
+function hexagon(halfWidth, reverse = false) {
+  const x = reverse ? -halfWidth : halfWidth;
+  const y = (halfWidth * 70) / 60;
   const path = new Path2D();
-  for (const [x, y] of axes) path.lineTo(x * (reverse ? -r : r), y * r);
+  path.moveTo(0, -y);
+  path.lineTo(x, -y / 2);
+  path.lineTo(x, y / 2);
+  path.lineTo(0, y);
+  path.lineTo(-x, y / 2);
+  path.lineTo(-x, -y / 2);
   path.closePath();
   return path;
 }
 
-// Fill one compound path so intersecting lines never accumulate opacity.
+const backdrop = hexagon(60 * unit);
+
+// One nonzero fill keeps the rim, spokes and ticks uniform at intersections.
 function radarGrid() {
-  const path = hexagon(69 + rimOffset);
-  path.addPath(hexagon(69 - rimOffset, true));
+  const path = hexagon(60);
+  path.addPath(hexagon(58, true));
   const spoke = new Path2D();
-  spoke.rect(0, -0.5, 69, 1);
+  // End inside the rim so the square tips never touch its outer silhouette.
+  spoke.rect(0, -0.5, 68.5, 1);
   for (const r of [17.5, 34.5, 51.5]) spoke.rect(r - 0.5, -2.5, 1, 5);
   for (const [x, y] of axes) {
     path.addPath(spoke, { a: x, b: y, c: -y, d: x });
@@ -47,7 +57,6 @@ function radarGrid() {
   return path;
 }
 
-const backdrop = hexagon((69 + rimOffset) * unit);
 const grid = radarGrid();
 
 function layer(canvas) {
@@ -206,6 +215,10 @@ function renderMesh(values) {
 function drawBase(ctx, tile) {
   ctx.fillStyle = 'rgba(0,0,0,.70)';
   ctx.fill(backdrop);
+  ctx.save();
+  ctx.scale(unit, unit);
+  drawGrid(ctx, gridBehind);
+  ctx.restore();
   ctx.drawImage(tile, -300, -300, 600, 600);
 }
 
@@ -249,8 +262,14 @@ const layout = [
   [-79.5, -62, [25, 35]],
 ];
 
-function drawGrid(ctx) {
-  ctx.fillStyle = 'rgba(255,255,255,.59)';
+// Keep 20% of the grid over the polygon. Outside it, the two passes
+// composite to the original track overlay opacity of 128/255.
+const gridAlpha = 128 / 255;
+const gridFront = gridAlpha * 0.2;
+const gridBehind = (gridAlpha - gridFront) / (1 - gridFront);
+
+function drawGrid(ctx, alpha = gridFront) {
+  ctx.fillStyle = `rgba(255,255,255,${alpha})`;
   ctx.fill(grid);
 }
 

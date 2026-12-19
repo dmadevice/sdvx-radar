@@ -199,7 +199,7 @@ function setFavicon() {
   iconStarted = true;
   document.removeEventListener('visibilitychange', backgroundIcon);
   const icon = document.querySelector('link[rel="icon"]');
-  const key = 'sdvx-radar:icon:v4';
+  const key = 'sdvx-radar:icon:v5';
   try {
     const cached = localStorage.getItem(key);
     if (cached?.startsWith('data:image/png;base64,')) {
