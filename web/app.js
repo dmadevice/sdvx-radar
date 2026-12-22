@@ -15,21 +15,35 @@ function rendererUnavailable() {
 }
 
 function rendererRestored() {
+  // Both contexts are needed, and each one restores separately.
+  if (!renderMesh() || !renderMesh(null, 'glow')) return;
   if ($('status').textContent === gpuError) $('status').textContent = '';
   $('export').disabled = false;
   canvas.parentElement.style.visibility = '';
+  captionsReady = false;
   if (current) drawLive(displayed);
   setFavicon();
+}
+
+// A graphics reset can also blank the 2D layers, with or without WebGL.
+for (const layer of [canvas, $('captions'), $('labels')]) {
+  layer.addEventListener('contextrestored', () => {
+    captionsReady = false;
+    if (current) liveOverlay(displayed);
+  });
 }
 
 function animate(scores, instant) {
   cancelAnimationFrame(frame);
   const target = metrics.map(([key]) => scores[key] / 100);
-  let previous = performance.now();
+  // The polygon never leaves the larger of its start and end shapes.
+  $('glow').style.clipPath = glowClip(displayed.map((x, i) => Math.max(x, target[i])));
+  let previous;
   function advance(now) {
     // Scale the original 16% easing and minimum step to the display's refresh rate.
-    const steps = Math.max(0, (now - previous) * 0.06);
-    previous = Math.max(previous, now);
+    // Start timing at the first frame, and limit the jump after a long stall.
+    const steps = Math.min(Math.max(0, now - (previous ?? now)), 100) * 0.06;
+    previous = now;
     const ease = 1 - 0.84 ** steps;
     displayed = displayed.map((x, i) => {
       const diff = target[i] - x;
@@ -41,7 +55,8 @@ function animate(scores, instant) {
     drawLive(displayed, done);
     if (!done) frame = requestAnimationFrame(advance);
   }
-  advance(previous);
+  if (instant) advance(0);
+  else frame = requestAnimationFrame(advance);
 }
 
 function updateScores(instant) {
@@ -172,7 +187,10 @@ $('export').onclick = () => {
   png.width = canvas.width;
   png.height = canvas.height;
   const values = metrics.map(([key]) => current.scores[key] / 100);
-  if (!drawExport(png, values)) return;
+  const exported = drawExport(png, values);
+  // The export borrows the displayed mesh canvas. It may still be animating.
+  renderMesh(displayed);
+  if (!exported) return;
   const link = document.createElement('a');
   link.download = current.file.replace(/\.[^.]+$/, '') + '-radar.png';
   png.toBlob((blob) => {
@@ -210,6 +228,8 @@ function setFavicon() {
     // Storage can be disabled on local files or in private browsing.
   }
   const image = favicon();
+  // The icon borrows the displayed mesh canvas. Put its contents back.
+  renderMesh(current && displayed);
   if (!image) {
     iconStarted = false;
     return rendererUnavailable();
@@ -236,11 +256,12 @@ function backgroundIcon() {
 document.addEventListener('visibilitychange', backgroundIcon);
 backgroundIcon();
 
-// Exercise the same WebGL-to-canvas copies as a live frame while idle.
-// Only the score canvas participates in painting, so leave it transparent.
+// Exercise live frames while idle, leaving the polygon and scores transparent.
 function warmRadar() {
   if (current) return;
   drawLive(displayed, false);
+  renderMesh();
+  renderMesh(null, 'glow');
   // Floorp can pause painting as new scores appear. Exercise both passes
   // for the clamped range while idle, then clear before the next paint.
   const ctx = prepareText(layer($('labels')));
@@ -250,6 +271,19 @@ function warmRadar() {
     ctx.fillText(value, 0, 0);
   }
   layer($('labels'));
+  shownScores = '';
+  // Composite the start of the real transition for a few frames, so shaders
+  // and textures are ready before the first upload. Redraw the empty meshes
+  // each time, because canvas-only updates need shaders of their own.
+  const panel = $('visual').parentElement;
+  let frames = 6;
+  panel.classList.add('warming');
+  requestAnimationFrame(function wait() {
+    if (current || !--frames) return panel.classList.remove('warming');
+    renderMesh();
+    renderMesh(null, 'glow');
+    requestAnimationFrame(wait);
+  });
 }
 
 // Give the upload text a paint with the bundled fonts before starting WebGL.

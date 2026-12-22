@@ -59,8 +59,15 @@ function radarGrid() {
 
 const grid = radarGrid();
 
+// Firefox moves a canvas of changing text off the GPU after a few frames, which
+// stalls the animation, so keep its scores in memory from the start. In Chrome
+// that would upload the whole canvas for every change.
+const softwareText = CSS.supports('-moz-appearance', 'none');
+
 function layer(canvas) {
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', {
+    willReadFrequently: softwareText && canvas.id === 'labels',
+  });
   ctx.setTransform(2, 0, 0, 2, 600, 600);
   ctx.clearRect(-300, -300, 600, 600);
   return ctx;
@@ -74,9 +81,9 @@ function fanTips(values) {
 }
 
 // Hardware interpolation of straight RGBA, premultiplied only after interpolation.
-function createMesh() {
-  const tile = document.createElement('canvas');
-  tile.width = tile.height = 1200;
+function createMesh(id) {
+  // Displayed directly, so an animation frame needs no copy out of WebGL.
+  const tile = $(id);
   const gl = tile.getContext('webgl', { antialias: false, depth: false });
   if (!gl) return null;
   function initialize() {
@@ -178,6 +185,8 @@ function compileMesh(gl, tile) {
   // Each triangle has its own edge equation. Keep all six in one draw.
   const vertices = new Float32Array(6 * 3 * 12);
   return (tips) => {
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    if (!tips) return tile;
     for (let i = 0; i < 6; i++) {
       const [ax, ay, a] = tips[i],
         [bx, by, b] = tips[(i + 1) % 6];
@@ -198,31 +207,36 @@ function compileMesh(gl, tile) {
       vertices.set([ax, ay, ...a, ...edge], i * 36 + 12);
       vertices.set([bx, by, ...b, ...edge], i * 36 + 24);
     }
-    gl.clear(gl.COLOR_BUFFER_BIT);
     gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STREAM_DRAW);
     gl.drawArrays(gl.TRIANGLES, 0, 18);
     return tile;
   };
 }
 
-// Undefined until first use, null if WebGL is unavailable.
-let mesh;
-function renderMesh(values) {
-  if (mesh === undefined) mesh = createMesh();
-  return mesh?.(fanTips(values));
+// Undefined until first use, null if WebGL is unavailable. The glow has its own
+// context because drawing the mesh twice is far cheaper than copying it.
+const meshes = {};
+// Without values, only clears the canvas.
+function renderMesh(values, id = 'mesh') {
+  if (meshes[id] === undefined) meshes[id] = createMesh(id);
+  return meshes[id]?.(values && fanTips(values));
 }
 
-function drawBase(ctx, tile) {
+function drawBackdrop(ctx) {
   ctx.fillStyle = 'rgba(0,0,0,.70)';
   ctx.fill(backdrop);
   ctx.save();
   ctx.scale(unit, unit);
   drawGrid(ctx, gridBehind);
   ctx.restore();
+}
+
+function drawBase(ctx, tile) {
+  drawBackdrop(ctx);
   ctx.drawImage(tile, -300, -300, 600, 600);
 }
 
-// Constrain compositor damage to the mesh after score changes settle.
+// Constrain compositor damage to the mesh.
 // Coordinates span -300..300. Leave 1% around the tips for edge filtering.
 function glowClip(values) {
   const tips = fanTips(values);
@@ -234,12 +248,9 @@ function glowClip(values) {
 }
 
 function drawLive(values, settled = true) {
-  const tile = renderMesh(values);
-  if (!tile) return rendererUnavailable();
-  const glow = layer($('glow'));
-  glow.canvas.style.clipPath = settled ? glowClip(values) : '';
-  glow.drawImage(tile, -300, -300, 600, 600);
-  drawBase(layer(canvas), glow.canvas);
+  const glow = renderMesh(values, 'glow');
+  if (!renderMesh(values) || !glow) return rendererUnavailable();
+  if (settled) glow.style.clipPath = glowClip(values);
   liveOverlay(values);
 }
 
@@ -340,16 +351,23 @@ function drawScore(ctx, values, i) {
   ctx.fillText(value, x, numberY);
 }
 
-// Keep the grid and metric names on their own layer. Only scores change.
+// Keep the backdrop, grid and metric names on their own layers around the mesh.
+// Only scores change, and only when their rounded values do.
 let captionsReady = false;
+let shownScores;
 function prepareCaptions() {
   if (captionsReady) return;
+  drawBackdrop(layer(canvas));
   drawCaptions(prepareText(layer($('captions'))));
   captionsReady = true;
+  shownScores = '';
 }
 
 function liveOverlay(values) {
   prepareCaptions();
+  const scores = values.map((v) => Math.round(v * 100)).join();
+  if (scores === shownScores) return;
+  shownScores = scores;
   const ctx = prepareText(layer($('labels')));
   scoreStyle(ctx);
   for (let i = 0; i < layout.length; i++) drawScore(ctx, values, i);

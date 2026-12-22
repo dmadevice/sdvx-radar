@@ -126,7 +126,16 @@ footer {
 #upload,
 #visual {
   grid-area: 1 / 1;
-  transition: opacity 0.2s;
+}
+/* Fade the simple upload panel out over the radar. Fading the radar in would
+   blend its whole stack of canvases through an extra surface every frame. */
+#upload[inert] {
+  z-index: 1;
+  background: var(--panel);
+}
+/* Fade only its background, so the button doesn't linger over the polygon. */
+#upload[inert] .drop > * {
+  visibility: hidden;
 }
 .panel [inert] {
   opacity: 0;
@@ -135,19 +144,34 @@ footer {
     opacity 0.2s,
     visibility 0s 0.2s;
 }
-/* Let the empty score canvas participate in painting during warmup.
-   At zero opacity Firefox skips the entire subtree. */
-#visual[inert] {
-  opacity: 0.01;
-}
-#visual[inert] #labels {
-  visibility: visible;
-  pointer-events: none;
-}
 #upload {
   position: relative;
   display: grid;
   padding: 13px;
+}
+/* Only the upload panel fades. The radar must vanish at once after warmup. */
+#visual[inert] {
+  transition: none;
+}
+/* During warmup, briefly draw the radar under an almost opaque upload panel.
+   Both need their own translucent layers so Chrome compiles every shader. */
+.warming #visual[inert],
+.warming #visual[inert] canvas {
+  visibility: visible;
+}
+.warming #visual[inert] {
+  opacity: 0.99;
+  will-change: opacity;
+}
+.warming #visual[inert] #glow {
+  opacity: 0.5;
+  clip-path: inset(20.3%);
+}
+.warming #upload:not([inert]) {
+  z-index: 1;
+  background: var(--panel);
+  opacity: 0.99;
+  will-change: opacity;
 }
 .drop {
   /* Avoid compositing a second opacity fade while the upload panel fades out. */
